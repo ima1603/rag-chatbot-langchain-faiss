@@ -219,6 +219,7 @@ def _init_session_state():
         "external_history": [],
         "all_history": [],
         "pending_prompt": None,
+        "selected_history_item": None,
     }
     for key, val in defaults.items():
         if key not in st.session_state:
@@ -231,6 +232,7 @@ def _clear_chat_state():
     st.session_state.external_history = []
     st.session_state.all_history = []
     st.session_state.pending_prompt = None
+    st.session_state.selected_history_item = None
 
 
 def _record_history(prompt: str, response: str, source: str):
@@ -455,7 +457,7 @@ def render_sidebar():
                     use_container_width=True,
                     help=prompt_text,
                 ):
-                    st.session_state.pending_prompt = prompt_text
+                    st.session_state.selected_history_item = item
                     st.rerun()
 
 
@@ -531,32 +533,51 @@ def chat_page():
                 help=None if web_tool is not None else "Set SERPAPI_KEY in .env or Streamlit Secrets to enable web fallback.",
             )
 
-    # Starter prompt chips when chat is empty
-    if not st.session_state.messages:
-        st.markdown("#### ✨ Quick Suggestions")
-        starter_prompts = [
-            "Schemes for general category",
-            "Tell me about Gruha Lakshmi scheme",
-            "Education loan and overseas scholarship schemes",
-            "Marriage assistance schemes in Karnataka",
-        ]
-        s_cols = st.columns(2)
-        for i, sp in enumerate(starter_prompts):
-            with s_cols[i % 2]:
-                if st.button(f"💬 {sp}", key=f"starter_{i}", use_container_width=True):
-                    st.session_state.pending_prompt = sp
-                    st.rerun()
-
-    # Render conversation messages with clean source badges
-    for message in st.session_state.messages:
-        with st.chat_message(message["role"]):
-            st.markdown(message["content"])
-            if message["role"] == "assistant":
-                _render_source_badge(message.get("source"))
-
-    # Accept input either from chat input or sidebar/starter button replay
     user_input = st.chat_input("Ask about a scheme, eligibility, or benefit...")
     prompt = user_input or st.session_state.pop("pending_prompt", None)
+
+    if prompt:
+        st.session_state.selected_history_item = None
+
+    selected_item = st.session_state.get("selected_history_item")
+
+    if selected_item is not None and not prompt:
+        bar_col1, bar_col2 = st.columns([3, 1])
+        with bar_col1:
+            st.caption("🕘 Showing saved conversation from history (not regenerated)")
+        with bar_col2:
+            if st.button("← Back to Full Chat", key="back_to_full_chat", use_container_width=True):
+                st.session_state.selected_history_item = None
+                st.rerun()
+
+        with st.chat_message("user"):
+            st.markdown(selected_item["prompt"])
+        with st.chat_message("assistant"):
+            st.markdown(selected_item["response"])
+            _render_source_badge(selected_item.get("source"))
+    else:
+        # Starter prompt chips when chat is empty
+        if not st.session_state.messages and not prompt:
+            st.markdown("#### ✨ Quick Suggestions")
+            starter_prompts = [
+                "Schemes for general category",
+                "Tell me about Gruha Lakshmi scheme",
+                "Education loan and overseas scholarship schemes",
+                "Marriage assistance schemes in Karnataka",
+            ]
+            s_cols = st.columns(2)
+            for i, sp in enumerate(starter_prompts):
+                with s_cols[i % 2]:
+                    if st.button(f"💬 {sp}", key=f"starter_{i}", use_container_width=True):
+                        st.session_state.pending_prompt = sp
+                        st.rerun()
+
+        # Render conversation messages with clean source badges
+        for message in st.session_state.messages:
+            with st.chat_message(message["role"]):
+                st.markdown(message["content"])
+                if message["role"] == "assistant":
+                    _render_source_badge(message.get("source"))
 
     if prompt:
         st.session_state.messages.append({"role": "user", "content": prompt})
