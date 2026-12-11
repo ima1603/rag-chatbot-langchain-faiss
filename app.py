@@ -14,20 +14,29 @@ RAG_NOT_FOUND_TOKEN = "NOT_FOUND_IN_RAG"
 
 CUSTOM_CSS = """
 <style>
-/* Give top clearance below Streamlit header bar */
+/* Give top clearance below Streamlit header bar and allow sticky selection bar */
 .block-container {
     padding-top: 3.5rem;
     padding-bottom: 2rem;
     max-width: 1100px;
 }
+section[data-testid="stMain"] div[data-testid="stMainBlockContainer"],
+section[data-testid="stMain"] div[data-testid="stVerticalBlock"] {
+    overflow: visible !important;
+}
 
-/* Light rectangular selection area box with bold black text */
+/* Sticky light rectangular selection area box with bold black text */
 .st-key-selection_box {
+    position: -webkit-sticky !important;
+    position: sticky !important;
+    top: 3.55rem !important;
+    z-index: 990 !important;
     background-color: #e5e7eb !important;
     border: 1px solid #cbd5e1 !important;
     border-radius: 12px !important;
-    padding: 0.9rem 1.15rem !important;
+    padding: 0.75rem 1.15rem !important;
     margin-bottom: 1rem !important;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28) !important;
 }
 .st-key-selection_box p,
 .st-key-selection_box span,
@@ -255,13 +264,20 @@ def _render_source_badge(source: str | None):
 
 def get_chat_response(chat_model, messages, prompt_text):
     history_lines = []
-    for msg in messages[:-1][-6:]:
+    for msg in messages[:-1][-4:]:
         role = "User" if msg["role"] == "user" else "Assistant"
-        history_lines.append(f"{role}: {msg['content']}")
+        content = msg["content"]
+        if role == "Assistant" and len(content) > 350:
+            content = content[:350] + "..."
+        history_lines.append(f"{role}: {content}")
     history_block = "\n".join(history_lines)
 
     if history_block:
-        full_prompt = f"Previous Conversation:\n{history_block}\n\n{prompt_text}"
+        full_prompt = (
+            f"Previous Conversation (for reference only when resolving pronouns like 'it' or 'this scheme'; "
+            f"do NOT let earlier turn counts/limits override the current User Query or RESPONSE STYLE):\n"
+            f"{history_block}\n\n{prompt_text}"
+        )
     else:
         full_prompt = prompt_text
 
@@ -309,12 +325,42 @@ def _is_rag_miss(response_text: str) -> bool:
     )
 
 
+def _mode_instructions(response_mode: str, is_web: bool = False) -> str:
+    if response_mode == "Concise":
+        if is_web:
+            return (
+                "RESPONSE STYLE — CONCISE:\n"
+                "- Answer in 2-4 short sentences or at most 3 brief bullet points (under ~80 words total).\n"
+                "- Give only the direct answer and key takeaway; omit extra background."
+            )
+        return (
+            "RESPONSE STYLE — CONCISE:\n"
+            "- Keep the entire response very short and scannable (under ~90 words total).\n"
+            "- Show at most the top 3 matching schemes, using 1 short line per scheme (Scheme Name + main benefit/key rule only).\n"
+            "- Omit start dates, full application steps, and lengthy eligibility sub-bullets unless specifically asked."
+        )
+
+    if is_web:
+        return (
+            "RESPONSE STYLE — DETAILED:\n"
+            "- Provide a thorough, well-structured explanation covering all relevant facts, context, and links from the search results."
+        )
+    return (
+        "RESPONSE STYLE — DETAILED:\n"
+        "- Provide a comprehensive, well-structured breakdown of every matching scheme present in the Official Scheme Data.\n"
+        "- For each scheme, clearly include all available fields: **Scheme Name**, **Benefits**, **Full Eligibility Criteria**, "
+        "**Category**, **Start Date**, **Application Details (how to apply)**, **Region**, and **Official Source Link**."
+    )
+
+
 def _run_web_fallback(web_tool, chat_model, prompt, response_mode):
     search_result = web_tool.run(prompt)
     formatted_raw = format_web_result(search_result)
+    mode_rules = _mode_instructions(response_mode, is_web=True)
     try:
         web_prompt = (
-            f"You are a helpful assistant. Respond in a {response_mode.lower()} manner.\n"
+            f"You are a helpful assistant.\n"
+            f"{mode_rules}\n\n"
             f"Use the Google Search results below to answer the user's question clearly.\n\n"
             f"Google Search Results:\n{search_result}\n\n"
             f"User Query: {prompt}"
@@ -416,24 +462,22 @@ def render_sidebar():
 # --- MAIN CHAT PAGE ---
 
 def _process_query(prompt, chat_model, vectorstore, web_tool, response_mode, use_web_fallback):
-    system_prompt = (
-        f"You are a helpful assistant focused on Karnataka government schemes. "
-        f"Respond in a {response_mode.lower()} manner."
-    )
+    mode_rules = _mode_instructions(response_mode, is_web=False)
+    top_k = 3 if response_mode == "Concise" else 6
 
-    chunks, best_score = retrieve_relevant_chunks_with_scores(vectorstore, prompt, k=6)
+    chunks, best_score = retrieve_relevant_chunks_with_scores(vectorstore, prompt, k=top_k)
     context = "\n\n---\n\n".join([doc.page_content for doc in chunks])
     can_use_web = use_web_fallback and web_tool is not None
     rag_has_candidates = bool(chunks) and best_score <= RAG_DISTANCE_THRESHOLD
 
     if rag_has_candidates:
         rag_prompt = (
-            f"{system_prompt}\n\n"
+            f"You are a helpful assistant focused on Karnataka government schemes.\n"
+            f"{mode_rules}\n\n"
             f"You have access to the following Official Scheme Data from our local RAG database.\n"
             f"1. Answer the user's question using ONLY the Official Scheme Data below.\n"
-            f"2. If multiple matching schemes are present, list the relevant ones clearly with benefits, eligibility, and source links.\n"
-            f"3. Do NOT add any 'Source:' footer line at the end of your answer.\n"
-            f"4. If the Official Scheme Data does NOT contain the answer to the user's question, "
+            f"2. Do NOT add any 'Source:' footer line at the end of your answer.\n"
+            f"3. If the Official Scheme Data does NOT contain the answer to the user's question, "
             f"reply with ONLY the exact text `{RAG_NOT_FOUND_TOKEN}` and nothing else.\n\n"
             f"Official Scheme Data:\n{context}\n\n"
             f"User Query: {prompt}"

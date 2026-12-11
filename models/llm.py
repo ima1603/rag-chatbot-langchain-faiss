@@ -33,7 +33,10 @@ def get_gemini_flash_model():
                 {
                     "parts": [{"text": prompt}]
                 }
-            ]
+            ],
+            "generationConfig": {
+                "maxOutputTokens": 8192,
+            },
         }
 
         last_error = "No Gemini models available."
@@ -54,7 +57,14 @@ def get_gemini_flash_model():
                         break
                     response.raise_for_status()
                     data = response.json()
-                    return data["candidates"][0]["content"]["parts"][0]["text"]
+                    parts = data["candidates"][0]["content"]["parts"]
+                    text_parts = [p.get("text", "") for p in parts if not p.get("thought") and p.get("text")]
+                    if not text_parts:
+                        text_parts = [p.get("text", "") for p in parts if p.get("text")]
+                    text = "".join(text_parts).strip()
+                    if not text:
+                        raise KeyError("Empty text in Gemini response")
+                    return text
                 except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
                     last_error = str(e)
                     if attempt == 0:
