@@ -65,7 +65,12 @@ def _find_lexical_matches(vectorstore, query, limit=6):
         return []
 
     tokens = [t for t in re.findall(r"[a-zA-Z0-9]+", query.lower()) if len(t) >= 2]
-    stop_words = {"the", "for", "and", "scheme", "schemes", "category", "karnataka", "what", "how", "are", "who", "can", "get", "apply", "about", "tell", "me", "in", "of", "to", "is"}
+    stop_words = {
+        "the", "for", "and", "scheme", "schemes", "category", "karnataka",
+        "what", "how", "are", "who", "can", "get", "apply", "about", "tell",
+        "me", "in", "of", "to", "is", "this", "that", "with", "from", "more",
+        "explain", "latest", "released", "new",
+    }
     key_tokens = [t for t in tokens if t not in stop_words]
     if not key_tokens:
         return []
@@ -76,7 +81,10 @@ def _find_lexical_matches(vectorstore, query, limit=6):
         cat_text = str(meta.get("category", "")).lower()
         name_text = str(meta.get("scheme_name", "")).lower()
         hits = sum(2 for t in key_tokens if re.search(rf"\b{re.escape(t)}\b", cat_text))
-        hits += sum(1 for t in key_tokens if t in name_text)
+        hits += sum(
+            1 for t in key_tokens
+            if len(t) >= 3 and re.search(rf"\b{re.escape(t)}\b", name_text)
+        )
         if hits > 0:
             scored.append((hits, doc))
 

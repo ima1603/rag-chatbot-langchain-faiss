@@ -225,6 +225,8 @@ def _clear_chat_state():
 
 
 def _record_history(prompt: str, response: str, source: str):
+    if source == "not_found":
+        return
     entry = {"prompt": prompt, "response": response, "source": source}
     st.session_state.all_history.append(entry)
     if source == "external":
@@ -244,9 +246,9 @@ def _render_source_badge(source: str | None):
             '<span class="source-badge source-external">🌐 External Sourced · Google Web Search</span>',
             unsafe_allow_html=True,
         )
-    elif source == "rag_raw":
+    elif source == "not_found":
         st.markdown(
-            '<span class="source-badge source-fallback-raw">📚 Direct RAG Records (AI Summary Unavailable)</span>',
+            '<span class="source-badge source-fallback-raw">📚 Not Found in RAG Database</span>',
             unsafe_allow_html=True,
         )
 
@@ -441,18 +443,16 @@ def _process_query(prompt, chat_model, vectorstore, web_tool, response_mode, use
             if _is_rag_miss(rag_answer):
                 if can_use_web:
                     return _run_web_fallback(web_tool, chat_model, prompt, response_mode), "external"
-                return "Sorry, I couldn't find an answer to that in the stored scheme data.", "rag"
+                return "Sorry, I do not have data about that in the RAG database.", "not_found"
             return rag_answer, "rag"
-        except Exception as llm_error:
-            return (
-                f"⚠️ AI summary temporarily unavailable ({llm_error}), "
-                f"but here are the matching schemes from the local RAG database:\n\n{context}",
-                "rag_raw",
-            )
+        except Exception:
+            if can_use_web:
+                return _run_web_fallback(web_tool, chat_model, prompt, response_mode), "external"
+            return "Sorry, I do not have data about that in the RAG database.", "not_found"
     else:
         if can_use_web:
             return _run_web_fallback(web_tool, chat_model, prompt, response_mode), "external"
-        return "Sorry, I couldn’t find any relevant scheme data in the local database.", "rag"
+        return "Sorry, I do not have data about that in the RAG database.", "not_found"
 
 
 def chat_page():

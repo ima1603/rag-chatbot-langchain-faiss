@@ -7,16 +7,16 @@ load_dotenv()
 def get_config_value(key: str, default: str | None = None) -> str | None:
     """Read a config value from environment variables, falling back to Streamlit secrets."""
     value = os.getenv(key)
-    if value is not None and value != "":
-        return value
+    if value is not None and value.strip() != "":
+        return value.strip()
 
     try:
         import streamlit as st
 
         if key in st.secrets:
             secret_value = st.secrets[key]
-            if secret_value is not None and str(secret_value) != "":
-                return str(secret_value)
+            if secret_value is not None and str(secret_value).strip() != "":
+                return str(secret_value).strip()
     except Exception:
         # Secrets file may not exist when running locally or outside Streamlit.
         pass
